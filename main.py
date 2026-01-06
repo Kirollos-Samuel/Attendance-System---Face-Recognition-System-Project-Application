@@ -1,49 +1,82 @@
+"""
+Attendance System - Face Recognition Application
+Main application entry point.
+"""
 import os
-import sys
-# DON'T CHANGE THIS !!!
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-
+from pathlib import Path
 from flask import Flask, send_from_directory
+
+from src.config import Config
 from src.extensions import db
 from src.routes.attendance_routes import attendance_bp
-from src.models.attendance import Attendance # Import Attendance model
+from src.models.attendance import Attendance
 
-app = Flask(__name__, static_folder=os.path.join(os.path.dirname(__file__), 'static'))
-app.config['SECRET_KEY'] = 'asdf#FGSgvasgf$5$WGT_attendance'
 
-# Configure SQLite database - will be created in the instance folder
-app.config['SQLALCHEMY_DATABASE_URI'] = f"sqlite:///{os.path.join(app.instance_path, 'attendance.db')}"
-app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-
-# Ensure the instance folder exists
-try:
-    os.makedirs(app.instance_path, exist_ok=True)
-except OSError:
-    pass
-
-db.init_app(app)
-
-with app.app_context():
-    db.create_all() # Create database tables for all models imported
-
-app.register_blueprint(attendance_bp, url_prefix='/')
-
-@app.route('/', defaults={'path': ''})
-@app.route('/<path:path>')
-def serve(path):
-    static_folder_path = app.static_folder
-    if static_folder_path is None:
+def create_app(config_class=Config):
+    """
+    Application factory function.
+    
+    Args:
+        config_class: Configuration class to use
+    
+    Returns:
+        Flask application instance
+    """
+    app = Flask(
+        __name__,
+        static_folder=str(Path(__file__).parent / 'static'),
+        instance_path=str(Path(__file__).parent / 'instance')
+    )
+    
+    # Load configuration
+    app.config.from_object(config_class)
+    
+    # Ensure instance folder exists
+    instance_path = Path(app.instance_path)
+    instance_path.mkdir(parents=True, exist_ok=True)
+    
+    # Initialize extensions
+    db.init_app(app)
+    
+    # Register blueprints
+    app.register_blueprint(attendance_bp, url_prefix='/')
+    
+    # Create database tables
+    with app.app_context():
+        db.create_all()
+    
+    # Serve static files and SPA routing
+    @app.route('/', defaults={'path': ''})
+    @app.route('/<path:path>')
+    def serve(path):
+        """Serve static files and handle SPA routing."""
+        static_folder_path = Path(app.static_folder)
+        
+        if not static_folder_path.exists():
             return "Static folder not configured", 404
+        
+        # If path exists as a file, serve it
+        if path and (static_folder_path / path).exists():
+            return send_from_directory(str(static_folder_path), path)
+        
+        # Otherwise serve index.html (for SPA routing)
+        index_path = static_folder_path / 'index.html'
+        if index_path.exists():
+            return send_from_directory(str(static_folder_path), 'index.html')
+        
+        return "index.html not found", 404
+    
+    return app
 
-    if path != "" and os.path.exists(os.path.join(static_folder_path, path)):
-        return send_from_directory(static_folder_path, path)
-    else:
-        index_path = os.path.join(static_folder_path, 'index.html')
-        if os.path.exists(index_path):
-            return send_from_directory(static_folder_path, 'index.html')
-        else:
-            return "index.html not found", 404
+
+# Create application instance
+app = create_app()
+
 
 if __name__ == '__main__':
-    app.run(host="0.0.0.0", port=5002, debug=True)
-
+    # Run the application
+    app.run(
+        host=Config.HOST,
+        port=Config.PORT,
+        debug=Config.DEBUG
+    )

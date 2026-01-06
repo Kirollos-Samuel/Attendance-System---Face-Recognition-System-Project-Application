@@ -1,26 +1,44 @@
-# src/routes/attendance_routes.py
+"""
+Attendance routes for face recognition and logging.
+"""
+import os
+import base64
+from datetime import datetime
+from pathlib import Path
+from typing import Tuple, Dict, Any
+
+import cv2 as cv
+import numpy as np
 from flask import Blueprint, request, jsonify, current_app, url_for
+
+from src.config import Config
 from src.extensions import db
 from src.models.attendance import Attendance
 from src.ml_models.recognition_service import recognize_face_from_image, load_recognition_models
-import base64
-import numpy as np
-import cv2 as cv
-from datetime import datetime
-import os
 
 attendance_bp = Blueprint("attendance_bp", __name__)
 
-# Ensure models are loaded when the blueprint is initialized or before the first request
-# Depending on Flask app structure, this might be better in main.py or using app.before_first_request
-# For simplicity here, we can try to ensure it's loaded.
-load_recognition_models() # Call it here to ensure models are loaded when this module is imported.
+# Load recognition models when module is imported
+# This ensures models are ready before first request
+try:
+    load_recognition_models()
+except Exception as e:
+    current_app.logger.error(f"Failed to load recognition models: {e}") if 'current_app' in globals() else print(f"Failed to load recognition models: {e}")
 
 PROFILE_PICS_STATIC_PATH = "profile_pics"
 CAPTURED_IMAGES_STATIC_PATH = "captured_images"
 
+
 @attendance_bp.route("/recognize", methods=["POST"])
-def recognize_and_log_attendance():
+def recognize_and_log_attendance() -> Tuple[Dict[str, Any], int]:
+    """
+    Recognize face from image and log attendance.
+    
+    Expects JSON with 'image' field containing base64-encoded image data.
+    
+    Returns:
+        JSON response with recognition result and attendance status
+    """
     CAPTURED_IMAGES_DIR = os.path.join(current_app.static_folder, CAPTURED_IMAGES_STATIC_PATH)
     PROFILE_PICS_DIR = os.path.join(current_app.static_folder, PROFILE_PICS_STATIC_PATH)
 
@@ -40,6 +58,7 @@ def recognize_and_log_attendance():
     image_data_url = data["image"]
     
     try:
+        # Extract base64 data (format: "data:image/jpeg;base64,...")
         header, encoded_data = image_data_url.split(",", 1)
         image_bytes = base64.b64decode(encoded_data)
         nparr = np.frombuffer(image_bytes, np.uint8)
